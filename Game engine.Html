@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>GAME ENGİNE</title>
+    <style>
+        :root { --neon-red: #ff0000; --glow: 0 0 20px #ff0000; }
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Orbitron', sans-serif; }
+        body, html { width: 100%; height: 100%; overflow: hidden; background: #000; position: fixed; }
+        canvas { display: block; }
+        
+        /* KIRMIZI LED PANEL */
+        #menu { position: fixed; inset: 0; z-index: 1000; background: rgba(5,0,0,0.95); display: flex; justify-content: center; align-items: center; color: #fff; }
+        .container { 
+            background: #111; 
+            padding: 40px; 
+            border-radius: 25px; 
+            text-align: center; 
+            width: 90%;
+            max-width: 500px; 
+            border: 3px solid var(--neon-red); 
+            box-shadow: var(--glow); 
+        }
+        
+        h1 { color: var(--neon-red); text-shadow: var(--glow); margin-bottom: 30px; letter-spacing: 5px; font-weight: 900; }
+        
+        .file-btn { 
+            display: block; padding: 20px; margin: 15px 0; 
+            background: rgba(255, 0, 0, 0.05); 
+            border: 1px solid rgba(255, 0, 0, 0.4); 
+            color: #ff9999; cursor: pointer; border-radius: 12px; 
+            transition: 0.3s; font-size: 14px; font-weight: bold;
+            text-transform: uppercase;
+        }
+        
+        #start-btn { 
+            width: 100%; padding: 22px; 
+            background: var(--neon-red); 
+            border: none; color: #fff; font-weight: bold; 
+            border-radius: 15px; cursor: pointer; 
+            text-transform: uppercase; margin-top: 20px;
+            box-shadow: var(--glow); font-size: 18px;
+        }
+
+        /* KIRMIZI JOYSTICK */
+        #joystick-wrapper { 
+            position: fixed; bottom: 50px; left: 50px; 
+            width: 120px; height: 120px; 
+            background: rgba(255,0,0,0.1); 
+            border-radius: 50%; display: none; z-index: 100; 
+            border: 2px solid var(--neon-red); 
+            box-shadow: var(--glow);
+        }
+        #stick { 
+            position: absolute; top: 35px; left: 35px; 
+            width: 50px; height: 50px; 
+            background: var(--neon-red); 
+            border-radius: 50%; 
+            box-shadow: 0 0 10px #fff;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="menu">
+        <div class="container">
+            <h1>GAME ENGINE</h1>
+            <label class="file-btn" id="mapLab">MAP (.GLB)<input type="file" id="mapIn" style="display:none"></label>
+            <label class="file-btn" id="charLab">CHARACTER (.GLB)<input type="file" id="charIn" style="display:none"></label>
+            <button id="start-btn">START GAME</button>
+        </div>
+    </div>
+
+    <div id="joystick-wrapper"><div id="stick"></div></div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+
+    <script>
+        let scene, camera, renderer, player, mixer, clock, city;
+        let moveInput = { x: 0, y: 0 }, isDragging = false;
+        const raycaster = new THREE.Raycaster();
+
+        document.getElementById('mapIn').onchange = (e) => { 
+            window.mapUrl = URL.createObjectURL(e.target.files[0]); 
+            document.getElementById('mapLab').innerText = "MAP OK ✅"; 
+            document.getElementById('mapLab').style.color = "#00ff00";
+        };
+        document.getElementById('charIn').onchange = (e) => { 
+            window.charUrl = URL.createObjectURL(e.target.files[0]); 
+            // BURAYI KARAKTER OK YAPTIM
+            document.getElementById('charLab').innerText = "KARAKTER OK ✅"; 
+            document.getElementById('charLab').style.color = "#00ff00";
+        };
+
+        document.getElementById('start-btn').onclick = () => {
+            if(!window.mapUrl || !window.charUrl) return alert("Dosyaları seç kanka!");
+            document.getElementById('menu').style.display = "none";
+            document.getElementById('joystick-wrapper').style.display = "block";
+            init();
+        };
+
+        function init() {
+            clock = new THREE.Clock();
+            scene = new THREE.Scene();
+            // GÖKYÜZÜNÜ SİYAHTAN MAVİYE ÇEKTİM
+            scene.background = new THREE.Color(0x87ceeb); 
+
+            camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 10, 10000000);
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(window.devicePixelRatio);
+            document.body.appendChild(renderer.domElement);
+
+            scene.add(new THREE.AmbientLight(0xffffff, 2.0));
+
+            const loader = new THREE.GLTFLoader();
+            loader.load(window.mapUrl, (g) => { 
+                city = g.scene; 
+                city.scale.set(200, 200, 200); 
+                scene.add(city);
+                const box = new THREE.Box3().setFromObject(city);
+                const center = box.getCenter(new THREE.Vector3());
+
+                loader.load(window.charUrl, (gChar) => {
+                    player = gChar.scene;
+                    player.scale.set(2000, 2000, 2000); 
+                    player.position.set(center.x, center.y + 2000, center.z);
+                    scene.add(player);
+                    mixer = new THREE.AnimationMixer(player);
+                    if(gChar.animations.length > 0) mixer.clipAction(gChar.animations[0]).play();
+                });
+            });
+
+            setupJoystick();
+            animate();
+        }
+
+        function setupJoystick() {
+            const wrap = document.getElementById('joystick-wrapper'), stick = document.getElementById('stick');
+            const handle = (e) => {
+                if(!isDragging) return;
+                const t = e.touches ? e.touches[0] : e;
+                const r = wrap.getBoundingClientRect();
+                let dx = t.clientX - (r.left + 60), dy = t.clientY - (r.top + 60);
+                const d = Math.min(Math.sqrt(dx*dx + dy*dy), 45), a = Math.atan2(dy, dx);
+                moveInput.x = Math.cos(a) * (d / 45); moveInput.y = Math.sin(a) * (d / 45);
+                stick.style.transform = `translate(${moveInput.x * 45}px, ${moveInput.y * 45}px)`;
+            };
+            wrap.addEventListener('touchstart', () => { isDragging = true; });
+            window.addEventListener('touchmove', handle, { passive: false });
+            window.addEventListener('touchend', () => { isDragging = false; moveInput = {x:0, y:0}; stick.style.transform = "translate(0,0)"; });
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const dt = clock.getDelta();
+            if(player && city) {
+                raycaster.set(new THREE.Vector3(player.position.x, player.position.y + 5000, player.position.z), new THREE.Vector3(0, -1, 0));
+                const hits = raycaster.intersectObject(city, true);
+                if(hits.length > 0) player.position.y = hits[0].point.y;
+
+                if(Math.abs(moveInput.x) > 0.1 || Math.abs(moveInput.y) > 0.1) {
+                    player.rotation.y = Math.atan2(-moveInput.x, -moveInput.y);
+                    player.translateZ(100); 
+                    if(mixer) mixer.update(dt);
+                }
+                const relCamPos = new THREE.Vector3(0, 1800, -4500); 
+                const camPos = relCamPos.applyQuaternion(player.quaternion).add(player.position);
+                camera.position.lerp(camPos, 0.1);
+                camera.lookAt(player.position.x, player.position.y + 1200, player.position.z);
+            }
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight; camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+</html>
